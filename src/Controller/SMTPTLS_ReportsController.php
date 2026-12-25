@@ -63,7 +63,8 @@ class SMTPTLS_ReportsController extends AbstractController
         } else {
             $reports = $repository->findBy(array('domain' => $domains), array('id' => 'DESC'), $pages["perpage"], ($pages["page"] - 1) * $pages["perpage"]);
         }
-        $pages["totalitems"] = $repository->getTotalRows($reports);
+        $domainIds = array_map(function($domain) { return $domain->getId(); }, $domains);
+        $pages["totalitems"] = $repository->getTotalRows($domainIds);
         $pages["start"] = $pages["totalitems"] - (($pages["page"] - 1) * $pages["perpage"]); 
         $pages["end"] = $pages["totalitems"] - (($pages["page"] - 1) * $pages["perpage"]) - $pages['perpage'] + 1;
         if ($pages["end"] < 0) {
@@ -102,9 +103,7 @@ class SMTPTLS_ReportsController extends AbstractController
     }
 
     #[Route(path: '/reports/smtptls/report/{report}', name: 'app_smtptls_reports_report', methods: ['GET'])]
-    public function report(
-        #[MapQueryParameter(filter: FILTER_VALIDATE_INT)] SMTPTLS_Reports $report
-    ): Response {
+    public function report(SMTPTLS_Reports $report): Response {
         if (!$this->getUser() || !$this->isGranted('IS_AUTHENTICATED')) {
             return $this->redirectToRoute('app_login');
         }
@@ -113,7 +112,7 @@ class SMTPTLS_ReportsController extends AbstractController
         $userRepository = $this->em->getRepository(Users::class);
 
         if(!$userRepository->denyAccessUnlessOwned($repository->getDomain($report), $this->getUser())) {
-            return $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => $exception->getMessage()]);
+            return $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => 'The requested report does not exist or you have no access to it.']);
         }
 
         if(!in_array($this->getUser(), $report->getSeen()->getValues())) {

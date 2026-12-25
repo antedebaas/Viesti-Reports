@@ -37,7 +37,7 @@ class SMTPTLS_Policies
     #[ORM\Column]
     private ?int $summary_failed_count = null;
 
-    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_MXRecords::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_MXRecords::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $SMTPTLS_MXRecords;
 
     public function __construct()
@@ -51,10 +51,10 @@ class SMTPTLS_Policies
     #[ORM\JoinColumn(nullable: false)]
     private ?SMTPTLS_Reports $report = null;
 
-    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_FailureDetails::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_FailureDetails::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $SMTPTLS_FailureDetails;
 
-    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_RdataRecords::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'policy', targetEntity: SMTPTLS_RdataRecords::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $SMTPTLS_RdataRecords;
 
     public function getId(): ?int

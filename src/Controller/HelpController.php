@@ -26,20 +26,8 @@ class HelpController extends AbstractController
     #[Route('/help/', name: 'app_help')]
     public function index(): Response
     {
-        return $this->render('help/index.html.twig', [
-            'page' => array(
-                'menu' => array(
-                    'category' => 'help',
-                    'item' => 'index'
-                ),
-                'pretitle' => $this->translator->trans("Help"),
-                'title' => $this->translator->trans("Index"),
-                'actions' => array(),
-            ),
-            'breadcrumbs' => array(
-                array('name' => $this->translator->trans("help"), 'url' => $this->router->generate('app_help'))
-            ),
-        ]);
+        // The help index template does not exist; redirect to the documentation
+        return $this->redirectToRoute('app_help_documentation');
     }
 
     #[Route('/help/documentation', name: 'app_help_documentation')]

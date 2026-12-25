@@ -67,7 +67,7 @@ class UsersController extends AbstractController
         }
 
         if(count($users) == 0 && $pages["totalitems"] != 0) {
-            return $this->redirectToRoute('app_logs');
+            return $this->redirectToRoute('app_users');
         }
 
         $pages["total"] = ceil($pages["totalitems"] / $pages['perpage']);
@@ -341,10 +341,5 @@ class UsersController extends AbstractController
                 array('name' => $user->getEmail(), 'url' => $this->router->generate('app_users_delete', ['user' => $user->getId()]))
             ),
         ]);
-
-        $this->em->remove($user);
-        $this->em->flush();
-
-        return $this->redirectToRoute('app_users');
     }
 }

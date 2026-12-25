@@ -50,7 +50,7 @@ class DMARC_Records
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $auth_spf = null;
 
-    #[ORM\OneToMany(mappedBy: 'record', targetEntity: DMARC_Results::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'record', targetEntity: DMARC_Results::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $results;
 
     public function __construct()

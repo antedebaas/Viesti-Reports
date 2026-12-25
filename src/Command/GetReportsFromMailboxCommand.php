@@ -298,7 +298,11 @@ class GetReportsFromMailboxCommand extends Command
                     $this->em->persist($delete);
                     $this->em->flush();
                 }
-                if ($delete->getValue() === true) {
+                // The config value may be stored as '1'/'0' (configuration
+                // UI) or as 'true'/'false' (migrated from .env.local), so
+                // normalize before comparing
+                $deleteValue = strtolower((string) $delete->getValue());
+                if ($deleteValue === '1' || $deleteValue === 'true') {
                     $mailbox->deleteMail($mailid);
                 }
                 $success = true;
@@ -340,19 +344,25 @@ class GetReportsFromMailboxCommand extends Command
                 $report->setType(ReportType::Other);
                 $report->setMailId($mail->headers->message_id ?? "mail-id-".$mailid);
                 $report->setState(StateType::Fail, 'Email does not have any attachment.');
+                $response['reports'][] = $report;
             } else {
                 foreach ($attachments as $attachment) {
-                    $report = new MailReportResponse();
-                    $report->setMailId($mail->headers->message_id ?? "mail-id-".$mailid);
-
                     $result = $this->open_archive($attachment->filePath, $lock);
-                    if($result['success'] == true) {
-                        $report->setState(StateType::Good, 'Report loaded successfully.');
-                        $report->setType($result['type']);
-                        $report->setReport($result['report']);
-                        $response['reports'][] = $report;
+                    if($result['success'] == true && !empty($result['reports'])) {
+                        // An archive may contain more than one report file
+                        foreach ($result['reports'] as $parsed) {
+                            $report = new MailReportResponse();
+                            $report->setMailId($mail->headers->message_id ?? "mail-id-".$mailid);
+                            $report->setState(StateType::Good, 'Report loaded successfully.');
+                            $report->setType($parsed['type']);
+                            $report->setReport($parsed['report']);
+                            $response['reports'][] = $report;
+                        }
                     } else {
+                        $report = new MailReportResponse();
+                        $report->setMailId($mail->headers->message_id ?? "mail-id-".$mailid);
                         $report->setState(StateType::Fail, 'Failed to open report.');
+                        $response['reports'][] = $report;
                     }
                     unlink($attachment->filePath);
                 }
@@ -383,10 +393,6 @@ class GetReportsFromMailboxCommand extends Command
                     } else {
                         $result = false;
                     }
-
-                    if($result == false) {
-                        $report->setSuccess(false);
-                    }
                 } else {
                     $result = false;
                 }
@@ -415,8 +421,6 @@ class GetReportsFromMailboxCommand extends Command
                 $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
                 $log->setMailcount(1);
                 $this->em->persist($log);
-                $lock->setValue('0');
-                $this->em->persist($lock);
                 $this->em->flush();
             }  catch (\Error $e) {
                 $result = false;
@@ -428,8 +432,6 @@ class GetReportsFromMailboxCommand extends Command
                 $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
                 $log->setMailcount(1);
                 $this->em->persist($log);
-                $lock->setValue('0');
-                $this->em->persist($lock);
                 $this->em->flush();
             } finally {
                 $results[] = $result;
@@ -447,18 +449,24 @@ class GetReportsFromMailboxCommand extends Command
 
     private function open_archive($file, Config $lock): array
     {
-        $report = null;
-        $reporttype = ReportType::Other;
+        $reports = array();
         $success = false;
+        $filecontents = array();
 
         try {
             $ziparchive = new \ZipArchive();
-            $filecontents = null;
 
             if ($ziparchive->open($file) === true) {
                 for($i = 0; $i < $ziparchive->numFiles; $i++) {
                     $stat = $ziparchive->statIndex($i);
-                    $filecontents = file_get_contents("zip://$file#".$stat["name"]);
+                    // Skip directory entries inside the archive
+                    if (substr($stat["name"], -1) === '/') {
+                        continue;
+                    }
+                    $content = file_get_contents("zip://$file#".$stat["name"]);
+                    if ($content !== false) {
+                        $filecontents[] = $content;
+                    }
                 }
                 $ziparchive->close();
             } elseif($gzarchive = gzopen($file, 'r')) {
@@ -466,39 +474,61 @@ class GetReportsFromMailboxCommand extends Command
                 while (!feof($gzarchive)) {
                     $gzcontents .= gzread($gzarchive, filesize($file));
                 }
-                $filecontents = $gzcontents;
+                $filecontents[] = $gzcontents;
                 gzclose($gzarchive);
+            } else {
+                // Neither a zip nor a gz archive: treat the attachment as a
+                // plain (uncompressed) XML or JSON report file
+                $content = file_get_contents($file);
+                if ($content !== false) {
+                    $filecontents[] = $content;
+                }
             }
         } catch(\Exception $e) {
             $log = new Logs();
             $log->setTime(new \DateTime());
             $log->setState(StateType::Fail);
-            $log->setMessage("Exception while while operning archive");
+            $log->setMessage("Exception while opening archive");
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
+            // Do not release the mailbox lock here: the command keeps running
+            // and processes further mails afterwards; it releases the lock once.
             $this->em->flush();
         } catch(\Error $e) {
             $log = new Logs();
             $log->setTime(new \DateTime());
             $log->setState(StateType::Fail);
-            $log->setMessage("Error while while operning archive");
+            $log->setMessage("Error while opening archive");
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
             $this->em->flush();
         }
 
+        foreach ($filecontents as $filecontent) {
+            $parsed = $this->parse_report_contents($filecontent);
+            if (!is_null($parsed)) {
+                $reports[] = $parsed;
+                $success = true;
+            }
+        }
+
+        return array('reports' => $reports, 'success' => $success);
+    }
+
+    /**
+     * Parses a single report file (DMARC XML or SMTP-TLS JSON).
+     * Returns array('type' => ReportType, 'report' => mixed) or null on failure.
+     */
+    private function parse_report_contents($filecontents): ?array
+    {
         if(substr($filecontents, 0, 5) == "<?xml") {
             //Expecting an DMARC XML Report
             try {
-                $report = new \SimpleXMLElement($filecontents);
-                $reporttype = ReportType::DMARC;
-                $success = true;
+                // LIBXML_NONET: never allow network access while parsing
+                $report = new \SimpleXMLElement($filecontents, LIBXML_NONET);
+                return array('type' => ReportType::DMARC, 'report' => $report);
             } catch (\Exception $e) {
                 $log = new Logs();
                 $log->setTime(new \DateTime());
@@ -507,17 +537,14 @@ class GetReportsFromMailboxCommand extends Command
                 $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
                 $log->setMailcount(1);
                 $this->em->persist($log);
-                $lock->setValue('0s');
-                $this->em->persist($lock);
                 $this->em->flush();
-                $success = false;
+                return null;
             }
         } elseif($this->isJson($filecontents)) {
             //Expecting an SMTP-TLS JSON Report
             try {
                 $report = json_decode($filecontents);
-                $reporttype = ReportType::STS;
-                $success = true;
+                return array('type' => ReportType::STS, 'report' => $report);
             } catch (\Exception $e) {
                 $log = new Logs();
                 $log->setTime(new \DateTime());
@@ -526,14 +553,21 @@ class GetReportsFromMailboxCommand extends Command
                 $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
                 $log->setMailcount(1);
                 $this->em->persist($log);
-                $lock->setValue('0');
-                $this->em->persist($lock);
                 $this->em->flush();
-                $success = false;
+                return null;
             }
         }
 
-        return array('type' => $reporttype, 'report' => $report, 'success' => $success);
+        return null;
+    }
+
+    /**
+     * Validates a domain name taken from an external report before it is
+     * stored or used in lookups (length and character set).
+     */
+    private function isValidReportDomain($fqdn): bool
+    {
+        return is_string($fqdn) && preg_match('/^[a-z0-9._-]{1,255}$/i', $fqdn) === 1;
     }
 
     private function isJson($string)
@@ -546,15 +580,30 @@ class GetReportsFromMailboxCommand extends Command
     {
         $dmarcreport = $report->getReport();
         try {
+            $fqdn = (string) $dmarcreport->policy_published->domain;
+            if (!$this->isValidReportDomain($fqdn)) {
+                $log = new Logs();
+                $log->setTime(new \DateTime());
+                $log->setState(StateType::Fail);
+                $log->setMessage("Invalid or missing domain in DMARC report");
+                $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => "The report does not contain a valid policy domain."))));
+                $log->setMailcount(1);
+                $this->em->persist($log);
+                $this->em->flush();
+                return false;
+            }
+
             $domain_repository = $this->em->getRepository(Domains::class);
-            $dbdomain = $domain_repository->findOneBy(array('fqdn' => $dmarcreport->policy_published->domain->__toString()));
+            $dbdomain = $domain_repository->findOneBy(array('fqdn' => $fqdn));
             if(!$dbdomain) {
                 $dbdomain = new Domains();
-                $dbdomain->setFqdn($dmarcreport->policy_published->domain->__toString());
+                $dbdomain->setFqdn($fqdn);
                 $dbdomain->setStsVersion("STSv1");
-                $dbdomain->setStsMode("enforce");
+                // Never auto-publish an enforcing policy for a domain that
+                // was only discovered through an external report
+                $dbdomain->setStsMode("none");
                 $dbdomain->setStsMaxAge(86400);
-                $dbdomain->setMailhost($dmarcreport->policy_published->domain->__toString());
+                $dbdomain->setMailhost($fqdn);
                 $this->em->persist($dbdomain);
                 $this->em->flush();
             }
@@ -626,8 +675,6 @@ class GetReportsFromMailboxCommand extends Command
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
             $this->em->flush();
             return false;
         } catch (\Error $e) {
@@ -638,8 +685,6 @@ class GetReportsFromMailboxCommand extends Command
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
             $this->em->flush();
             return false;
         }
@@ -671,7 +716,11 @@ class GetReportsFromMailboxCommand extends Command
                     $this->em->flush();
                 }
 
-                $dbreport->setDomain($dbdomain);
+                // The report belongs to the domain of its first policy; do not
+                // overwrite it with the domain of subsequent policies
+                if(is_null($dbreport->getDomain())) {
+                    $dbreport->setDomain($dbdomain);
+                }
                 $this->em->persist($dbreport);
             }
             $this->em->persist($dbreport);
@@ -794,8 +843,6 @@ class GetReportsFromMailboxCommand extends Command
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
             $this->em->flush();
             return false;
         } catch (\Error $e) {
@@ -806,8 +853,6 @@ class GetReportsFromMailboxCommand extends Command
             $log->setDetails(array('count' => 0, 'reports' => array(array('type' => ReportType::Other, 'state' => StateType::Fail, 'message' => $e->getMessage()))));
             $log->setMailcount(1);
             $this->em->persist($log);
-            $lock->setValue('0');
-            $this->em->persist($lock);
             $this->em->flush();
             return false;
         }

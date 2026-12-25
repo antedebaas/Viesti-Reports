@@ -32,7 +32,7 @@ class ConfigurationFormType extends AbstractType
                             'True' => true,
                             'False' => false,
                         ],
-                        'data' => $item->getValue() == '1' ?? true :: false,
+                        'data' => $item->getValue() === '1',
                         'label' => $item->getName(),
                         'required' => true,
                     ]);

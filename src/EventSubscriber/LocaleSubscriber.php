@@ -24,7 +24,7 @@ class LocaleSubscriber implements EventSubscriberInterface
         // try to see if the locale has been set as a _locale routing parameter
         if ($locale = $request->attributes->get('_locale')) {
             $request->getSession()->set('_locale', $locale);
-        } elseif(array_key_exists('_locale', $_GET)) {
+        } elseif(array_key_exists('_locale', $_GET) && preg_match('/^[a-z]{2}(-[a-zA-Z0-9]+)*$/', $_GET['_locale'])) {
             $request->setLocale($_GET['_locale']);
             $request->getSession()->set('_locale', $_GET['_locale']);
         } else {
@@ -52,4 +52,3 @@ class LocaleSubscriber implements EventSubscriberInterface
         ];
     }
 }
-?>

@@ -35,7 +35,7 @@ class SMTPTLS_Reports
     #[ORM\Column(length: 255)]
     private ?string $external_id = null;
 
-    #[ORM\OneToMany(mappedBy: 'report', targetEntity: SMTPTLS_Policies::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'report', targetEntity: SMTPTLS_Policies::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $SMTPTLS_Policies;
 
     #[ORM\ManyToMany(targetEntity: Users::class)]

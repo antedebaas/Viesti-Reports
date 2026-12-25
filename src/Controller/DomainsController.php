@@ -63,13 +63,15 @@ class DomainsController extends AbstractController
 
         if(in_array("ROLE_ADMIN", $this->getUser()->getRoles())) {
             $domains = $repository->findAll(array(), array('fqdn' => 'DESC'), $pages["perpage"], ($pages["page"] - 1) * $pages["perpage"]);
+            $pages["totalitems"] = $repository->getTotalRows();
         } else {
-            $domains = $repository->findOwnedBy($usersRepository->findDomains($this->getUser()), array('fqdn' => 'DESC'), $pages["perpage"], ($pages["page"] - 1) * $pages["perpage"]);
+            $ownedDomainIds = $usersRepository->findDomains($this->getUser());
+            $domains = $repository->findOwnedBy($ownedDomainIds, array('fqdn' => 'DESC'), $pages["perpage"], ($pages["page"] - 1) * $pages["perpage"]);
+            $pages["totalitems"] = $repository->getTotalRows($ownedDomainIds);
         }
 
         $bimivmcinfo = $repository->get_bimi_vmc_details($domains);
 
-        $pages["totalitems"] = $repository->getTotalRows();
         $pages["start"] = $pages["totalitems"] - (($pages["page"] - 1) * $pages["perpage"]); 
         $pages["end"] = $pages["totalitems"] - (($pages["page"] - 1) * $pages["perpage"]) - $pages['perpage'] + 1;
         if ($pages["end"] < 0) {
@@ -122,7 +124,7 @@ class DomainsController extends AbstractController
 
         $usersRepository = $this->em->getRepository(Users::class);
         if(!$usersRepository->denyAccessUnlessOwned(array($domain->getId()), $this->getUser())) {
-            return $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => $exception->getMessage()]);
+            return $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => 'The requested domain does not exist or you have no access to it.']);
         }
 
         $dkimselector = $domain->getDkimselector();
@@ -265,7 +267,7 @@ class DomainsController extends AbstractController
 
         $usersRepository = $this->em->getRepository(Users::class);
         if(!$usersRepository->denyAccessUnlessOwned(array($domain->getId()), $this->getUser())) {
-            return $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => $exception->getMessage()]);
+            return $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => 'The requested domain does not exist or you have no access to it.']);
         }
 
         $form = $this->createForm(DomainFormType::class, $domain);

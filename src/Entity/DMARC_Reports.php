@@ -49,7 +49,7 @@ class DMARC_Reports
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $policy_pct = null;
 
-    #[ORM\OneToMany(mappedBy: 'Report', targetEntity: DMARC_Records::class, orphanRemoval: true)]
+    #[ORM\OneToMany(mappedBy: 'Report', targetEntity: DMARC_Records::class, orphanRemoval: true, cascade: ['remove'])]
     private Collection $records;
 
     #[ORM\ManyToOne(inversedBy: 'DMARC_Reports')]
