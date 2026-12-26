@@ -23,8 +23,11 @@ class UserLocaleSubscriber implements EventSubscriberInterface
     {
         $user = $event->getAuthenticationToken()->getUser();
 
-        if (null !== $user->getLanguage()) {
-            $this->requestStack->getSession()->set('_locale', $user->getLanguage());
+        // Only accept well-formed locale codes; legacy rows may contain
+        // placeholder values such as "null" which would poison the session.
+        $language = $user->getLanguage();
+        if (!empty($language) && preg_match('/^[a-z]{2}(-[a-zA-Z0-9]+)*$/', $language)) {
+            $this->requestStack->getSession()->set('_locale', $language);
         }
     }
 

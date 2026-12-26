@@ -2,19 +2,20 @@ name: Run Actions
 
 on:
   pull_request:
-  pull_request_target:
 
 jobs:
   gitguardian-scan:
     name: GitGuardian scan
     runs-on: ubuntu-24.04
-    if: ${{ github.event_name == 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository }}
+    # Only scan pull requests from the same repository. Using
+    # pull_request_target with a checkout of the PR head would run
+    # base-repository secrets against untrusted fork code.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0 # fetch all history so multiple commits can be scanned
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
       - name: GitGuardian scan
         uses: GitGuardian/ggshield-action@v1.26.0
         env:

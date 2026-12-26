@@ -44,7 +44,7 @@ class Users implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $last_name = null;
 
     #[ORM\Column(length: 2)]
-    private ?string $language = 'null';
+    private ?string $language = 'en';
 
     public function __construct()
     {

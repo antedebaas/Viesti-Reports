@@ -25,19 +25,27 @@ class PolicyFileController extends AbstractController
     #[Route('/.well-known/mta-sts.txt', name: 'app_policy_file')]
     public function policyfile(Request $request, EntityManagerInterface $em): Response
     {
-        preg_match('/(?:mta-sts\.)+(.*)/', $request->getHost(), $matches);
+        // Anchor the pattern so that hosts like "notmta-sts.evil.com" cannot
+        // resolve to the policy of "evil.com"
+        if (!preg_match('/^mta-sts\.(.+)/', $request->getHost(), $matches)) {
+            $response = $this->render('policy_file/empty.txt.twig');
+            $response->setContent(str_replace("\n", "\r\n", $response->getContent()));
+            $response->headers->set('Content-Type', 'text/plain');
+            return $response;
+        }
         $domainname = $matches[1];
 
         $repository = $this->em->getRepository(Domains::class);
         $domain = $repository->findOneBy(array('fqdn' => $domainname));
 
-        foreach($domain->getMxRecords() as $mxrecord) {
-            if($mxrecord->isInSTS()) {
-                $mxnames[] = $mxrecord->getName();
-            }
-        }
-
+        $mxnames = array();
         if($domain) {
+            foreach($domain->getMxRecords() as $mxrecord) {
+                if($mxrecord->isInSTS()) {
+                    $mxnames[] = $mxrecord->getName();
+                }
+            }
+
             $response = $this->render('policy_file/mta-sts.txt.twig', [
                 'version' => $domain->getStsVersion(),
                 'mode' => $domain->getStsMode(),
@@ -64,12 +72,17 @@ class PolicyFileController extends AbstractController
         if($domain) {
             $logo = $domain->getBimiSVGFile();
             if(!is_null($logo)) {
-                $response = new Response($domain->getBimiSVGFile(), 200, ['Content-Type' => 'image/svg+xml']);
+                $response = new Response($domain->getBimiSVGFile(), 200, [
+                    'Content-Type' => 'image/svg+xml',
+                    // Never allow script execution or MIME sniffing for served SVG files
+                    'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'",
+                    'X-Content-Type-Options' => 'nosniff',
+                ]);
             } else {
-                $response = $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => $exception->getMessage()]);
+                $response = $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => $this->translator->trans('Not found')]);
             }
         } else {
-            $response = $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => $exception->getMessage()]);
+            $response = $this->render('base/error.html.twig', ['page' => array('title'=> $this->translator->trans('Not found')), 'message' => $this->translator->trans('Not found')]);
         }
         
         return $response;
@@ -87,12 +100,12 @@ class PolicyFileController extends AbstractController
         if($domain) {
             $logo = $domain->getBimiVMCFile();
             if(!is_null($logo)) {
-                $response = new Response($domain->getBimiVMCFile(), 200, ['Content-Type' => 'application/x-pem-file']);
+                $response = new Response($domain->getBimiVMCFile(), 200, ['Content-Type' => 'application/x-pem-file', 'X-Content-Type-Options' => 'nosniff']);
             } else {
-                $response = $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => $exception->getMessage()]);
+                $response = $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => 'Not found']);
             }
         } else {
-            $response = $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => $exception->getMessage()]);
+            $response = $this->render('base/error.html.twig', ['page' => array('title'=> 'Not found'), 'message' => 'Not found']);
         }
         
         return $response;
@@ -106,7 +119,9 @@ class PolicyFileController extends AbstractController
         $repository = $this->em->getRepository(Domains::class);
         $domain = $repository->findOneBy(array('fqdn' => $domain));
         if($domain) {
-            preg_match("/\<EMailAddress\>(.*?)\<\/EMailAddress\>/", file_get_contents("php://input"), $matches);
+            // Read at most 64 KiB of the request body to prevent memory exhaustion
+            $body = file_get_contents("php://input", false, null, 0, 65536);
+            preg_match("/\<EMailAddress\>(.*?)\<\/EMailAddress\>/", $body, $matches);
             if(!array_key_exists('1', $matches)) {
                 $matches[1] = "";
             }

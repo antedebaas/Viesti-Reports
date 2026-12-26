@@ -2,7 +2,10 @@
 
 echo "Generate .env.local file"
 if [ ! -f "/var/www/html/.env.local" ]; then
-    APP_SECRET=$(echo "$RANDOM" | md5sum | head -c 32)
+    # $RANDOM does not exist in BusyBox ash and would expand to an empty
+    # string, producing the same predictable secret on every installation.
+    # Use the kernel CSPRNG instead.
+    APP_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
     echo "APP_ENV=prod" >> /var/www/html/.env.local
     echo "APP_SECRET=$APP_SECRET" >> /var/www/html/.env.local
     echo "DATABASE_URL=\"$DATABASE_TYPE://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME\"" >> /var/www/html/.env.local
@@ -18,7 +21,7 @@ if [ ! -f "/var/www/html/.env.local" ]; then
 fi
 
 echo "Check if attachments directory exists"
-if test -d /path/to/directory; then
+if [ -d /var/www/html/var/imap/attachments ]; then
   echo "Attachments directory exists."
 else 
     echo "Attachments directory does not exist, creating it."
@@ -28,7 +31,18 @@ else
 fi
 
 echo "Set cron schedule"
-if echo "$MAILCHECK_SCHEDULE" | egrep -s -q "^(@(monthly|weekly|daily|hourly|15min))|((((\d+,)+\d+|((\d+|\*)(\/|-)\d+)|\d+|\*) ?){5})$"; then
+# Validate the schedule strictly (fully anchored patterns, no embedded
+# newlines) so that arbitrary commands cannot be written into the crontab.
+SCHEDULE_OK=0
+case "$MAILCHECK_SCHEDULE" in
+    @monthly|@weekly|@daily|@hourly|@15min) SCHEDULE_OK=1 ;;
+esac
+if [ "$SCHEDULE_OK" -eq 0 ]; then
+    if [ "$(printf '%s' "$MAILCHECK_SCHEDULE" | wc -l)" -eq 0 ] && printf '%s' "$MAILCHECK_SCHEDULE" | grep -q -E '^((([0-9]+,)+[0-9]+|([0-9]+|\*)(/|-)[0-9]+|[0-9]+|\*) ?){5})$'; then
+        SCHEDULE_OK=1
+    fi
+fi
+if [ "$SCHEDULE_OK" -eq 1 ]; then
     echo 'Cron schedule match found, following input schedule';
 else
     echo 'Cron schedule match not found, setting to run once every hour';

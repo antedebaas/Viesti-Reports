@@ -38,14 +38,29 @@ class GeoIp extends AbstractExtension
             $ip = $ip[0];
         }
 
+        $rawIp = $ip;
+        $rawDomain = $domain;
+
         try {
-            $iso = strtolower($this->reader->country($ip)->country->isoCode);
+            $iso = strtolower($this->reader->country($rawIp)->country->isoCode);
         } catch (\Exception $e) {
             $iso = '';
         }
+        if (!preg_match('/^[a-z]{2}$/', $iso)) {
+            $iso = '';
+        }
+
+        // This function is registered with is_safe=html, therefore every
+        // dynamic part must be escaped here. The values originate from
+        // externally supplied DMARC/SMTP-TLS reports (e.g. source IP or
+        // envelope-from) and must not be rendered as raw HTML (XSS).
+        $ip = htmlspecialchars((string) $rawIp, ENT_QUOTES, 'UTF-8');
+        $domain = is_null($rawDomain) ? null : htmlspecialchars((string) $rawDomain, ENT_QUOTES, 'UTF-8');
+
         try {
             switch ($type) {
-                case 'country' || 'default':
+                case 'country':
+                case 'default':
                     $response = '<span class="flag flag-xxs flag-country-'.$iso.'"></span>';
 
                     if (!is_null($domain)) {

@@ -148,8 +148,9 @@ class DomainsRepository extends ServiceEntityRepository
           $result['errors'][] = 'Invalid SVG: SVG file size exceeds recommended limit of 32 KB.';
         }
 
-        // Check for external links or references
-        if (preg_match('/<\w+\s+[^>]*?(href|xlink:href)\s*=\s*(["\'])[^>]*?(["\'])/i', $svgContent)) {
+        // Check for external links or references (quoted or unquoted);
+        // a BIMI logo must be completely self-contained
+        if (preg_match('/\b(href|xlink:href)\s*=/i', $svgContent)) {
             $result['result'] = false;
             $result['errors'][] = 'Invalid SVG: External links or references are not allowed.';
         }
@@ -162,6 +163,23 @@ class DomainsRepository extends ServiceEntityRepository
         if (preg_match('/<animate|<\/animate>/is', $svgContent)) {
             $result['result'] = false;
             $result['errors'][] = 'Invalid SVG: Animations are not allowed.';
+        }
+        // Check for inline event handler attributes (e.g. onload=, onerror=),
+        // which execute script even without a <script> element
+        if (preg_match('/on[a-z]+\s*=/i', $svgContent)) {
+            $result['result'] = false;
+            $result['errors'][] = 'Invalid SVG: Event handler attributes are not allowed.';
+        }
+        // Check for elements that can embed foreign content, reference other
+        // documents or trigger behaviour (all bypasses of the checks above)
+        if (preg_match('/<\s*(foreignObject|set|use|image|audio|video|iframe|embed|object|link|meta|handler|discard|animateColor|animation|cursor)\b/i', $svgContent)) {
+            $result['result'] = false;
+            $result['errors'][] = 'Invalid SVG: This element is not allowed in a BIMI logo.';
+        }
+        // Check for script-bearing URI schemes anywhere in the document
+        if (preg_match('/(javascript|vbscript)\s*:/i', $svgContent)) {
+            $result['result'] = false;
+            $result['errors'][] = 'Invalid SVG: Script-bearing URIs are not allowed.';
         }
         // Check for x and y attributes on the <svg> element
         if (preg_match('/<svg\s+[^>]*?\W(x|y)\s*=\s*["\'][^>]*?["\']/i', $svgContent)) {
@@ -180,13 +198,18 @@ class DomainsRepository extends ServiceEntityRepository
                 $domains[] = $criterion;
             }
         }
-        $qb = $this->createQueryBuilder('d');
-        if(!empty($domains)) {
-            $qb->andWhere('d.id IN (:domains)')
-            ->setParameter('domains', $domains);
+        if(empty($domains)) {
+            // A user without any assigned domain must not be able to see
+            // (or count) domains belonging to other users.
+            return array();
         }
-        foreach($orderBy as $key => $value) {
-            $qb->addOrderBy('d.'.$key, $value);
+        $qb = $this->createQueryBuilder('d');
+        $qb->andWhere('d.id IN (:domains)')
+        ->setParameter('domains', $domains);
+        if(!is_null($orderBy)) {
+            foreach($orderBy as $key => $value) {
+                $qb->addOrderBy('d.'.$key, $value);
+            }
         }
         if(!empty($limit)) {
             $qb->setMaxResults($limit);
@@ -210,8 +233,15 @@ class DomainsRepository extends ServiceEntityRepository
     {
         $ids = array();
         $user = $this->usersRepository->find($user_id);
+        if(is_null($user)) {
+            return array();
+        }
         foreach($user->getDomains() as $domain) {
             $ids[] = $domain->getId();
+        }
+        if(empty($ids)) {
+            // Avoid an invalid "IN ()" clause for users without domains
+            return array();
         }
 
         return $this->createQueryBuilder('d')
@@ -222,11 +252,20 @@ class DomainsRepository extends ServiceEntityRepository
         ;
     }
 
-    public function getTotalRows(): int
+    public function getTotalRows(?array $domainIds = null): int
     {
-        return $this->createQueryBuilder('d')
-            ->select('count(d.id)')
-            ->getQuery()
+        $qb = $this->createQueryBuilder('d')
+            ->select('count(d.id)');
+
+        if(!is_null($domainIds)) {
+            if(empty($domainIds)) {
+                return 0;
+            }
+            $qb->andWhere('d.id IN (:ids)')
+            ->setParameter('ids', $domainIds);
+        }
+
+        return $qb->getQuery()
             ->getOneOrNullResult()[1]
         ;
     }

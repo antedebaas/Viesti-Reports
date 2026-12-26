@@ -60,14 +60,22 @@ class DMARC_ReportsRepository extends ServiceEntityRepository
         $qb = $this->createQueryBuilder('r')
         ->select('count(r.id)');
 
-        if(in_array("ROLE_ADMIN", $this->security->getUser()->getRoles())) {
-            $domains = array();
+        $user = $this->security->getUser();
+        if($user && in_array("ROLE_ADMIN", $user->getRoles())) {
+            // Admins see all reports
+            return $qb->getQuery()
+                ->getOneOrNullResult()[1]
+            ;
         }
 
-        if(!empty($domains)) {
-            $qb->andWhere('r.domain IN (:domains)')
-            ->setParameter('domains', $domains);
+        if(empty($domains)) {
+            // Users without any domain must not see the total report count
+            return 0;
         }
+
+        $qb->andWhere('r.domain IN (:domains)')
+        ->setParameter('domains', $domains);
+
         return $qb->getQuery()
             ->getOneOrNullResult()[1]
         ;

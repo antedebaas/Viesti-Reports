@@ -25,7 +25,12 @@
 				<tr>
 					<td><span class="text-secondary">{{ domain.id }}</span></td>
 					<td>{{ domain.fqdn }}</td>
-					<td class="d-none d-lg-table-cell bimisvg"><span class="avatar">{{ domain.bimisvgfile|raw }}</span></td>
+					<td class="d-none d-lg-table-cell bimisvg">
+						{% if domain.bimisvgfile %}
+						{# Render via <img> data-URI: SVGs embedded this way cannot execute script (stored XSS protection). #}
+						<span class="avatar"><img src="{{ domain.bimisvgfile|svg_data_uri }}" alt="{{ domain.fqdn }} logo" height="32"></span>
+						{% endif %}
+					</td>
 					<td class="d-none d-lg-table-cell">
 						{% if bimivmcinfo[domain.id] is defined %}
 							{% if bimivmcinfo[domain.id]['validTo_time_t'] > timestamp.soon %}

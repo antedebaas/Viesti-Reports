@@ -5,6 +5,7 @@ namespace App\Form;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\Email;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\PasswordType;
@@ -34,7 +35,13 @@ class UserFormType extends AbstractType
         $builder
         ->add('first_name')
         ->add('last_name')
-        ->add('email')
+        ->add('email', null, [
+            'constraints' => [
+                new Email([
+                    'message' => 'Please enter a valid email address',
+                ]),
+            ],
+        ])
         ->add('password1', PasswordType::class, [
             'label' => 'New password',
             'mapped' => false,

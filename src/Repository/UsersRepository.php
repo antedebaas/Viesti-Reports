@@ -68,7 +68,13 @@ class UsersRepository extends ServiceEntityRepository implements PasswordUpgrade
     {
         if(in_array("ROLE_ADMIN", $user->getRoles())) {
             return true;
-        } elseif($this->array_keys_in_array($domains, $this->findDomains($user))) {
+        }
+        // Requests must reference at least one domain; an empty list must
+        // never grant access
+        if(empty($domains) || !is_array($domains)) {
+            return false;
+        }
+        if($this->array_keys_in_array($domains, $this->findDomains($user))) {
             return true;
         } else {
             return false;
