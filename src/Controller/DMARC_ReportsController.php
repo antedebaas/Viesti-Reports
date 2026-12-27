@@ -101,6 +101,53 @@ class DMARC_ReportsController extends AbstractController
         ]);
     }
 
+    #[Route(path: '/reports/dmarc/mark-read', name: 'app_dmarc_reports_mark_read', methods: ['POST'])]
+    public function markRead(Request $request): Response
+    {
+        if (!$this->getUser() || !$this->isGranted('IS_AUTHENTICATED')) {
+            return $this->redirectToRoute('app_login');
+        }
+
+        if (!$this->isCsrfTokenValid('mark-read-dmarc', (string) $request->request->get('_token'))) {
+            $this->addFlash('danger', $this->translator->trans('Invalid request, please try again.'));
+            return $this->redirectToRoute('app_dmarc_reports');
+        }
+
+        $ids = $request->request->all('reports');
+        if (!is_array($ids) || count($ids) === 0) {
+            $this->addFlash('warning', $this->translator->trans('No reports selected.'));
+            return $this->redirectToRoute('app_dmarc_reports');
+        }
+
+        $repository = $this->em->getRepository(DMARC_Reports::class);
+        $userRepository = $this->em->getRepository(Users::class);
+        $marked = 0;
+
+        foreach ($ids as $id) {
+            $report = $repository->find(intval($id));
+            if ($report === null) {
+                continue;
+            }
+            if (!$userRepository->denyAccessUnlessOwned($repository->getDomain($report), $this->getUser())) {
+                continue;
+            }
+            if (!in_array($this->getUser(), $report->getSeen()->toArray())) {
+                $report->addSeen($this->getUser());
+                $this->em->persist($report);
+                $marked++;
+            }
+        }
+
+        $this->em->flush();
+
+        $this->addFlash('success', $this->translator->trans(
+            '%count% report(s) marked as read.',
+            array('%count%' => $marked)
+        ));
+
+        return $this->redirectToRoute('app_dmarc_reports');
+    }
+
     #[Route(path: '/reports/dmarc/report/{report}', name: 'app_dmarc_reports_report', methods: ['GET'])]
     public function report(
         #[MapQueryParameter(filter: FILTER_VALIDATE_INT)] DMARC_Reports $report

@@ -5,11 +5,21 @@
 	<div class="card-header">
 		<h3 class="card-title">{{ "SMTP-TLS Reports"|trans }}</h3>
 	</div>
+	<form method="post" action="{{ path('app_smtptls_reports_mark_read') }}" id="bulk-mark-form">
+	<input type="hidden" name="_token" value="{{ csrf_token('mark-read-smtptls') }}">
+	<div class="card-header d-none" id="bulk-bar">
+		<div class="d-flex align-items-center justify-content-between w-100">
+			<span class="text-secondary"><span id="bulk-count" class="badge bg-blue me-1 text-white">0</span>{{ "selected"|trans }}</span>
+			<button type="submit" class="btn btn-primary">
+				<span class="mi me-2">&#10003;</span>{{ "Mark selected as read"|trans }}
+			</button>
+		</div>
+	</div>
 	<div class="table-responsive">
 		<table class="table card-table table-vcenter text-nowrap datatable">
 			<thead>
 				<tr>
-					{# <th class="w-1"><input class="form-check-input m-0 align-middle" type="checkbox" aria-label="Select all invoices"></th> #}
+					<th class="w-1"><input class="form-check-input m-0 align-middle" type="checkbox" id="check-all" aria-label="{{ "Select all reports"|trans }}"></th>
 					<th class="w-1">{{ "Id"|trans }}</th>
 					<th>{{ "Messages"|trans }}</th>
 					<th class="d-none d-lg-table-cell">{{ "Domain"|trans }}</th>
@@ -24,6 +34,13 @@
 			<tbody>
 {% for report in reports %}
 				<tr>
+					<td>
+						{% if app.user in report.seen %}
+							{# already read: no checkbox needed #}
+						{% else %}
+							<input class="form-check-input m-0 align-middle report-check" type="checkbox" name="reports[]" value="{{ report.id }}" aria-label="{{ "Select report #"|trans }}{{ report.id }}">
+						{% endif %}
+					</td>
 					<td>
 						<span class="text-secondary">{{ report.id }}</span>
 						{% if app.user in report.seen %}{% else %}<span class="badge bg-yellow"></span>{% endif %}
@@ -92,6 +109,37 @@
 			</tbody>
 		</table>
 	</div>
+	</form>
 	{% include 'base/pagination.html.twig' with { basepath: path('app_smtptls_reports') } %}
 </div>
+{% endblock %}
+
+{% block javascripts_footer %}
+<script>
+	document.addEventListener('DOMContentLoaded', function () {
+		var form = document.getElementById('bulk-mark-form');
+		if (!form) {
+			return;
+		}
+		var checkAll = document.getElementById('check-all');
+		var bar = document.getElementById('bulk-bar');
+		var counter = document.getElementById('bulk-count');
+		var checks = form.querySelectorAll('.report-check');
+
+		function update() {
+			var selected = form.querySelectorAll('.report-check:checked').length;
+			bar.classList.toggle('d-none', selected === 0);
+			counter.textContent = selected;
+			checkAll.checked = selected > 0 && selected === checks.length;
+			checkAll.indeterminate = selected > 0 && selected < checks.length;
+		}
+
+		checkAll.addEventListener('change', function () {
+			checks.forEach(function (c) { c.checked = checkAll.checked; });
+			update();
+		});
+		checks.forEach(function (c) { c.addEventListener('change', update); });
+		update();
+	});
+</script>
 {% endblock %}
